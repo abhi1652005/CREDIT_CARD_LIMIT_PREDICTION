@@ -44,7 +44,6 @@ st.markdown(
             padding: 2rem;
             text-align: center;
             margin-top: 1.25rem;
-            animation: fadeUp 0.35s ease-out;
         }
         .limit-label {
             font-size: 0.85rem;
@@ -58,10 +57,6 @@ st.markdown(
             font-weight: 800;
             color: #ffffff;
             margin-top: 0.35rem;
-        }
-        @keyframes fadeUp {
-            from { opacity: 0; transform: translateY(8px); }
-            to { opacity: 1; transform: translateY(0); }
         }
         div.stButton > button, div.stFormSubmitButton > button {
             width: 100%;
@@ -96,7 +91,7 @@ INPUT_COLUMNS = [
 OUTPUT_COLUMN = "Predicted_Credit_Limit"
 
 
-def resolve_model_file() -> Path | None:
+def resolve_model_file():
     for candidate in ("ANNN.pkl", "ANNN_2.pkl"):
         path = Path(candidate)
         if path.exists():
@@ -106,7 +101,6 @@ def resolve_model_file() -> Path | None:
 
 @st.cache_resource
 def load_credit_model(file_path_str: str):
-    # Ensure Keras 3 is initialized before unpickling Sequential model
     _ = keras.config.backend()
     with open(file_path_str, "rb") as pickle_file:
         return pickle.load(pickle_file)
@@ -116,16 +110,13 @@ model_path = resolve_model_file()
 
 with st.sidebar:
     st.header("Model & Deployment Info")
-    st.markdown(
-        f"""
-        - **Detected Pickle:** `{model_path.name if model_path else "Not Found"}`
-        - **Keras Version:** `3.13.2`
-        - **Input Shape:** `10` numeric features
-        - **Hidden Layers:** `Dense(8, relu)` → `Dense(15, relu)`
-        - **Output Layer:** `Dense(1, linear)`
-        - **Loss Function:** `mse`
-        """
-    )
+    detected_name = model_path.name if model_path else "Not Found"
+    st.markdown("- **Detected Pickle:** `" + detected_name + "`")
+    st.markdown("- **Keras Version:** `3.13.2`")
+    st.markdown("- **Input Shape:** `10` numeric features")
+    st.markdown("- **Hidden Layers:** `Dense(8, relu)` -> `Dense(15, relu)`")
+    st.markdown("- **Output Layer:** `Dense(1, linear)`")
+    st.markdown("- **Loss Function:** `mse`")
     st.markdown("---")
     currency_prefix = st.text_input("Display Prefix (optional)", value="")
     st.caption("Edit `INPUT_COLUMNS` in `app.py` to match your training feature names.")
@@ -133,7 +124,7 @@ with st.sidebar:
 st.markdown(
     """
     <div class="app-banner">
-        <h1>💳 Credit Card Limit Prediction Application</h1>
+        <h1>Credit Card Limit Prediction Application</h1>
         <p>Enter applicant feature values or upload a CSV dataset to predict credit card limits using your ANN model.</p>
     </div>
     """,
@@ -141,7 +132,7 @@ st.markdown(
 )
 
 if model_path is None:
-    st.error("Neither `ANNN.pkl` nor `ANNN_2.pkl` was found in the app directory. Place your `.pkl` file next to `app.py`.")
+    st.error("Neither `ANNN.pkl` nor `ANNN_2.pkl` was found in the app directory.")
     st.stop()
 
 try:
@@ -176,8 +167,57 @@ with tab_single:
         x_data = np.array([values], dtype=np.float32)
         raw_pred = model.predict(x_data, verbose=0)
         predicted_limit = float(np.asarray(raw_pred).reshape(-1)[0])
-
         formatted_limit = f"{currency_prefix}{predicted_limit:,.2f}"
-        st.markdown(
-            f"""
-            <div class="limit-
+
+        card_html = (
+            '<div class="limit-card">'
+            '<div class="limit-label">__LABEL__</div>'
+            '<div class="limit-value">__VALUE__</div>'
+            "</div>"
+        ).replace("__LABEL__", OUTPUT_COLUMN).replace("__VALUE__", formatted_limit)
+
+        st.markdown(card_html, unsafe_allow_html=True)
+
+        result_row = pd.DataFrame(
+            [values + [predicted_limit]],
+            columns=INPUT_COLUMNS + [OUTPUT_COLUMN],
+        )
+        st.dataframe(result_row, use_container_width=True, hide_index=True)
+
+with tab_batch:
+    st.subheader("Batch Scoring via CSV")
+    uploaded_file = st.file_uploader("Upload CSV file containing 10 numeric feature columns", type=["csv"])
+
+    if uploaded_file is not None:
+        df = pd.read_csv(uploaded_file)
+        st.write("Uploaded Data Preview:")
+        st.dataframe(df.head(10), use_container_width=True, hide_index=True)
+
+        if df.shape[1] < 10:
+            st.error(f"Expected at least 10 columns, but found {df.shape[1]}.")
+        else:
+            if df.shape[1] > 10:
+                st.info(f"Using the first 10 columns out of {df.shape[1]} for model inference.")
+
+            if st.button("Predict All Rows"):
+                x_batch = (
+                    df.iloc[:, :10]
+                    .apply(pd.to_numeric, errors="coerce")
+                    .fillna(0.0)
+                    .to_numpy(dtype=np.float32)
+                )
+                batch_preds = model.predict(x_batch, verbose=0).reshape(-1)
+
+                output_df = df.copy()
+                output_df[OUTPUT_COLUMN] = batch_preds
+
+                st.success(f"Generated predictions for {len(output_df)} rows.")
+                st.dataframe(output_df, use_container_width=True, hide_index=True)
+
+                csv_bytes = output_df.to_csv(index=False).encode("utf-8")
+                st.download_button(
+                    label="Download Predictions CSV",
+                    data=csv_bytes,
+                    file_name="credit_card_limit_predictions.csv",
+                    mime="text/csv",
+                )
