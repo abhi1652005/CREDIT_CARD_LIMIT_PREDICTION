@@ -80,19 +80,17 @@ def apply_values(vals):
     st.session_state.ethnicity = {v: k for k, v in ETHNICITY_MAP.items()}.get(float(vals[9]), "Caucasian")
 
 
-def parse_csv():
-    raw = st.session_state.get("csv_input", "").strip()
+def parse_csv_text(raw_text: str):
+    raw = (raw_text or "").strip()
     if not raw:
-        return False
+        return None
     parts = [x.strip() for x in raw.split(",") if x.strip()]
     if len(parts) != 10:
-        st.warning("Please enter 10 comma-separated numbers.")
-        return False
+        return "Please enter 10 comma-separated numbers."
     try:
         nums = [float(x) for x in parts]
     except ValueError:
-        st.warning("All 10 comma-separated values must be numeric.")
-        return False
+        return "All 10 comma-separated values must be numeric."
     apply_values(nums)
     return True
 
@@ -101,6 +99,18 @@ def reset_fields():
     for k, v in DEFAULTS.items():
         st.session_state[k] = v
 
+
+# Handle pending actions BEFORE any widget with key=... is instantiated
+status_msg = None
+warn_msg = None
+
+if st.session_state.get("_trigger_csv_apply"):
+    st.session_state["_trigger_csv_apply"] = False
+    res = parse_csv_text(st.session_state.get("csv_input", ""))
+    if isinstance(res, str):
+        warn_msg = res
+    elif res is True:
+        status_msg = "Applied 10 comma-separated values to the form."
 
 st.title("💳 Credit Balance Predictor")
 st.caption("Enter customer details to estimate credit card balance using your trained ANN model.")
@@ -121,6 +131,10 @@ else:
 
 if load_err:
     st.error(f"Error loading model: {load_err}")
+if warn_msg:
+    st.warning(warn_msg)
+if status_msg:
+    st.info(status_msg)
 
 st.divider()
 
@@ -162,12 +176,16 @@ with left_col:
 
         st.button("Reset", on_click=reset_fields, use_container_width=True)
 
-    if go_csv and parse_csv():
+    if go_csv:
+        st.session_state["_trigger_csv_apply"] = True
         st.rerun()
 
     if go_pred:
-        if st.session_state.get("csv_input", "").strip():
-            parse_csv()
+        csv_raw = st.session_state.get("csv_input", "").strip()
+        if csv_raw:
+            csv_res = parse_csv_text(csv_raw)
+            if isinstance(csv_res, str):
+                st.warning(csv_res)
 
         vec = np.array(
             [
@@ -191,6 +209,7 @@ with left_col:
             with st.spinner("Running prediction..."):
                 out = model.predict(vec, verbose=0)
             st.session_state.prediction = float(np.asarray(out).reshape(-1)[0])
+            st.rerun()
         else:
             st.error("Model is not loaded.")
 
