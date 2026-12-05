@@ -4,8 +4,8 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(
-    page_title="ANNN Prediction App",
-    page_icon="⚡",
+    page_title="Credit Card Limit Predictor",
+    page_icon="💳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -70,6 +70,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+MODEL_PATH = "ANNN.pkl"  # Change to "ANNN_2.pkl" if your repo file has that name
+
 FEATURE_COLUMNS = [
     "Feature_1",
     "Feature_2",
@@ -82,11 +84,11 @@ FEATURE_COLUMNS = [
     "Feature_9",
     "Feature_10",
 ]
-TARGET_COLUMN = "Prediction"
+TARGET_COLUMN = "Predicted_Credit_Limit"
 
 
 @st.cache_resource
-def load_model(model_path: str = "ANNN.pkl"):
+def load_model(model_path: str):
     with open(model_path, "rb") as f:
         return pickle.load(f)
 
@@ -94,8 +96,8 @@ def load_model(model_path: str = "ANNN.pkl"):
 with st.sidebar:
     st.header("Model Details")
     st.markdown(
-        """
-        - **Model File:** `ANNN.pkl`
+        f"""
+        - **Model File:** `{MODEL_PATH}`
         - **Architecture:** Keras `Sequential`
         - **Inputs:** 10 numeric features
         - **Hidden Layers:** Dense(8, ReLU) → Dense(15, ReLU)
@@ -103,25 +105,25 @@ with st.sidebar:
         - **Loss:** `mse`
         """
     )
-    st.caption("Rename `FEATURE_COLUMNS` in `app.py` to match your dataset columns.")
+    st.caption("Update `FEATURE_COLUMNS` in `app.py` to match your exact dataset columns.")
 
 st.markdown(
     """
     <div class="hero-card">
-        <h1>Artificial Neural Network Predictor</h1>
-        <p>Enter values for all 10 input features or upload a CSV to generate predictions from <strong>ANNN.pkl</strong>.</p>
+        <h1>Credit Card Limit Prediction</h1>
+        <p>Enter all 10 input features or upload a CSV file to estimate credit card limits.</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
 try:
-    model = load_model("ANNN.pkl")
+    model = load_model(MODEL_PATH)
 except Exception as exc:
-    st.error(f"Could not load `ANNN.pkl`: {exc}")
+    st.error(f"Could not load `{MODEL_PATH}`: {exc}")
     st.stop()
 
-single_tab, batch_tab = st.tabs(["Single Input", "Batch CSV"])
+single_tab, batch_tab = st.tabs(["Single Applicant", "Batch CSV"])
 
 with single_tab:
     with st.form("single_prediction_form"):
@@ -140,7 +142,7 @@ with single_tab:
                 )
                 inputs.append(val)
 
-        submitted = st.form_submit_button("Predict")
+        submitted = st.form_submit_button("Predict Credit Limit")
 
     if submitted:
         x_input = np.array([inputs], dtype=np.float32)
@@ -150,7 +152,7 @@ with single_tab:
             f"""
             <div class="output-card">
                 <div class="output-label">{TARGET_COLUMN}</div>
-                <div class="output-value">{pred:,.4f}</div>
+                <div class="output-value">{pred:,.2f}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -174,10 +176,12 @@ with batch_tab:
 
                 result_df = df.copy()
                 result_df[TARGET_COLUMN] = preds
-                st.success("Predictions generated.")
+                st.success("Batch predictions generated.")
                 st.dataframe(result_df, use_container_width=True, hide_index=True)
 
                 st.download_button(
                     label="Download Predictions CSV",
                     data=result_df.to_csv(index=False).encode("utf-8"),
-                    file_name="ann
+                    file_name="annn_predictions.csv",
+                    mime="text/csv",
+                )
