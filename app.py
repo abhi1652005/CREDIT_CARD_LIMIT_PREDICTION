@@ -180,32 +180,4 @@ def apply_numeric_values(values):
     st.session_state.income = float(values[0])
     st.session_state.limit = float(values[1])
     st.session_state.rating = float(values[2])
-    st.session_state.cards = float(values[3])
-    st.session_state.age = float(values[4])
-    st.session_state.education = float(values[5])
-
-    st.session_state.gender = {v: k for k, v in GENDER_MAP.items()}.get(float(values[6]), "Female")
-    st.session_state.student = {v: k for k, v in STUDENT_MAP.items()}.get(float(values[7]), "No")
-    st.session_state.married = {v: k for k, v in MARRIED_MAP.items()}.get(float(values[8]), "Yes")
-    st.session_state.ethnicity = {v: k for k, v in ETHNICITY_MAP.items()}.get(float(values[9]), "Caucasian")
-
-
-def parse_csv_paste():
-    raw_text = st.session_state.get("csv_input", "").strip()
-    if not raw_text:
-        return False
-    items = [part.strip() for part in raw_text.split(",") if part.strip() != ""]
-    if len(items) != 10:
-        st.warning("Please enter 10 comma-separated numbers.")
-        return False
-    try:
-        parsed = [float(item) for item in items]
-    except ValueError:
-        st.warning("All 10 comma-separated values must be numeric.")
-        return False
-    apply_numeric_values(parsed)
-    return True
-
-
-def reset_all_fields():
-    for key, val in DEFAULTS.items
+    st
