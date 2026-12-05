@@ -12,114 +12,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-st.markdown(
-    """
-    <style>
-        .stApp {
-            background: radial-gradient(circle at top, #1e1b4b 0%, #0b1021 55%, #070a14 100%);
-            color: #e2e8f0;
-        }
-        .header-wrap {
-            text-align: center;
-            margin-bottom: 1.5rem;
-        }
-        .status-badge {
-            display: inline-block;
-            background: rgba(16, 185, 129, 0.14);
-            border: 1px solid rgba(16, 185, 129, 0.45);
-            color: #6ee7b7;
-            padding: 0.25rem 0.85rem;
-            border-radius: 999px;
-            font-size: 0.8rem;
-            font-weight: 600;
-            margin-bottom: 0.5rem;
-        }
-        .main-title {
-            font-size: 2.3rem;
-            font-weight: 800;
-            color: #ffffff;
-            margin: 0;
-        }
-        .sub-title {
-            color: #94a3b8;
-            font-size: 1rem;
-            margin-top: 0.35rem;
-        }
-        .sec-title {
-            font-size: 1.1rem;
-            font-weight: 700;
-            color: #f8fafc;
-            border-left: 4px solid #6366f1;
-            padding-left: 0.65rem;
-            margin-bottom: 1rem;
-        }
-        .pred-card {
-            background: linear-gradient(145deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.98));
-            border: 1px solid rgba(99, 102, 241, 0.4);
-            border-radius: 16px;
-            padding: 1.75rem 1.25rem;
-            text-align: center;
-            margin-bottom: 1.1rem;
-        }
-        .pred-eyebrow {
-            font-size: 0.75rem;
-            letter-spacing: 0.12em;
-            text-transform: uppercase;
-            color: #94a3b8;
-            font-weight: 700;
-        }
-        .pred-amount {
-            font-size: 2.5rem;
-            font-weight: 800;
-            color: #818cf8;
-            margin: 0.35rem 0;
-        }
-        .pred-state {
-            font-size: 0.75rem;
-            letter-spacing: 0.1em;
-            text-transform: uppercase;
-            color: #64748b;
-            font-weight: 600;
-        }
-        .metric-card {
-            background: rgba(15, 23, 42, 0.85);
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            border-radius: 12px;
-            padding: 0.7rem 0.4rem;
-            text-align: center;
-        }
-        .metric-num {
-            font-size: 1.15rem;
-            font-weight: 800;
-            color: #60a5fa;
-        }
-        .metric-lbl {
-            font-size: 0.75rem;
-            color: #94a3b8;
-        }
-        div[data-testid="stFormSubmitButton"] > button {
-            background: linear-gradient(90deg, #4f46e5 0%, #6366f1 100%);
-            color: #ffffff;
-            border: none;
-            border-radius: 10px;
-            padding: 0.65rem 1rem;
-            font-weight: 700;
-            width: 100%;
-        }
-        div[data-testid="stButton"] > button {
-            background: rgba(30, 41, 59, 0.9);
-            color: #e2e8f0;
-            border: 1px solid rgba(148, 163, 184, 0.3);
-            border-radius: 10px;
-            padding: 0.65rem 1rem;
-            font-weight: 600;
-            width: 100%;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 GENDER_MAP = {"Male": 0.0, "Female": 1.0}
 STUDENT_MAP = {"No": 0.0, "Yes": 1.0}
 MARRIED_MAP = {"No": 0.0, "Yes": 1.0}
@@ -160,3 +52,196 @@ def find_model_file():
         if folder.is_dir():
             for pkl_p in sorted(folder.glob("*.pkl")):
                 rp = pkl_p.resolve()
+                if rp.is_file():
+                    return str(rp)
+    return None
+
+
+@st.cache_resource(show_spinner=False)
+def load_ann_model(model_path: str):
+    p = Path(model_path).resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"Not a valid file: {p}")
+    _ = keras.config.backend()
+    with open(p, "rb") as f:
+        return pickle.load(f)
+
+
+def apply_values(vals):
+    st.session_state.income = float(vals[0])
+    st.session_state.limit = float(vals[1])
+    st.session_state.rating = float(vals[2])
+    st.session_state.cards = float(vals[3])
+    st.session_state.age = float(vals[4])
+    st.session_state.education = float(vals[5])
+    st.session_state.gender = {v: k for k, v in GENDER_MAP.items()}.get(float(vals[6]), "Female")
+    st.session_state.student = {v: k for k, v in STUDENT_MAP.items()}.get(float(vals[7]), "No")
+    st.session_state.married = {v: k for k, v in MARRIED_MAP.items()}.get(float(vals[8]), "Yes")
+    st.session_state.ethnicity = {v: k for k, v in ETHNICITY_MAP.items()}.get(float(vals[9]), "Caucasian")
+
+
+def parse_csv():
+    raw = st.session_state.get("csv_input", "").strip()
+    if not raw:
+        return False
+    parts = [x.strip() for x in raw.split(",") if x.strip()]
+    if len(parts) != 10:
+        st.warning("Please enter 10 comma-separated numbers.")
+        return False
+    try:
+        nums = [float(x) for x in parts]
+    except ValueError:
+        st.warning("All 10 comma-separated values must be numeric.")
+        return False
+    apply_values(nums)
+    return True
+
+
+def reset_fields():
+    for k, v in DEFAULTS.items():
+        st.session_state[k] = v
+
+
+st.title("💳 Credit Balance Predictor")
+st.caption("Enter customer details to estimate credit card balance using your trained ANN model.")
+
+model_file = find_model_file()
+model = None
+load_err = None
+
+if model_file is not None:
+    with st.spinner(f"Loading {Path(model_file).name}..."):
+        try:
+            model = load_ann_model(model_file)
+            st.success(f"Model online: {Path(model_file).name}")
+        except Exception as exc:
+            load_err = str(exc)
+else:
+    st.warning("No `.pkl` model file found (`ANNN.pkl` or `ANNN_2.pkl`).")
+
+if load_err:
+    st.error(f"Error loading model: {load_err}")
+
+st.divider()
+
+left_col, right_col = st.columns([1.35, 1.0], gap="large")
+
+with left_col:
+    with st.container(border=True):
+        st.subheader("Input Features")
+        with st.form("credit_form"):
+            c1, c2 = st.columns(2)
+            c1.number_input("Income (in $1000s)", key="income", step=1.0)
+            c2.number_input("Limit (credit limit)", key="limit", step=50.0)
+
+            c3, c4 = st.columns(2)
+            c3.number_input("Rating (credit rating)", key="rating", step=5.0)
+            c4.number_input("Cards (number of cards)", key="cards", step=1.0)
+
+            c5, c6 = st.columns(2)
+            c5.number_input("Age (years)", key="age", step=1.0)
+            c6.number_input("Education (years of education)", key="education", step=1.0)
+
+            c7, c8 = st.columns(2)
+            c7.selectbox("Gender", list(GENDER_MAP.keys()), key="gender")
+            c8.selectbox("Student", list(STUDENT_MAP.keys()), key="student")
+
+            c9, c10 = st.columns(2)
+            c9.selectbox("Married", list(MARRIED_MAP.keys()), key="married")
+            c10.selectbox("Ethnicity", list(ETHNICITY_MAP.keys()), key="ethnicity")
+
+            st.text_input(
+                "Or paste all values (select fields use numeric codes), comma separated:",
+                placeholder="e.g. 45, 4700, 350, 3, 55, 13, 1, 0, 1, 2",
+                key="csv_input",
+            )
+
+            b_left, b_right = st.columns([2, 1])
+            go_pred = b_left.form_submit_button("Predict", type="primary", use_container_width=True)
+            go_csv = b_right.form_submit_button("Apply CSV", use_container_width=True)
+
+        st.button("Reset", on_click=reset_fields, use_container_width=True)
+
+    if go_csv and parse_csv():
+        st.rerun()
+
+    if go_pred:
+        if st.session_state.get("csv_input", "").strip():
+            parse_csv()
+
+        vec = np.array(
+            [
+                [
+                    st.session_state.income,
+                    st.session_state.limit,
+                    st.session_state.rating,
+                    st.session_state.cards,
+                    st.session_state.age,
+                    st.session_state.education,
+                    GENDER_MAP[st.session_state.gender],
+                    STUDENT_MAP[st.session_state.student],
+                    MARRIED_MAP[st.session_state.married],
+                    ETHNICITY_MAP[st.session_state.ethnicity],
+                ]
+            ],
+            dtype=np.float32,
+        )
+
+        if model is not None:
+            with st.spinner("Running prediction..."):
+                out = model.predict(vec, verbose=0)
+            st.session_state.prediction = float(np.asarray(out).reshape(-1)[0])
+        else:
+            st.error("Model is not loaded.")
+
+with right_col:
+    with st.container(border=True):
+        st.subheader("Prediction")
+        p_val = st.session_state.prediction
+
+        if p_val is None:
+            st.metric(label="PREDICTED BALANCE", value="—", delta="Awaiting input")
+        else:
+            st.metric(label="PREDICTED BALANCE", value=f"${p_val:,.2f}", delta="Prediction ready")
+
+        st.divider()
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Inputs", "10")
+        m2.metric("Layers", "4")
+        m3.metric("Units", "34")
+
+    if p_val is not None:
+        with st.container(border=True):
+            st.caption("Summary")
+            df_res = pd.DataFrame(
+                [
+                    [
+                        st.session_state.income,
+                        st.session_state.limit,
+                        st.session_state.rating,
+                        st.session_state.cards,
+                        st.session_state.age,
+                        st.session_state.education,
+                        GENDER_MAP[st.session_state.gender],
+                        STUDENT_MAP[st.session_state.student],
+                        MARRIED_MAP[st.session_state.married],
+                        ETHNICITY_MAP[st.session_state.ethnicity],
+                        round(p_val, 2),
+                    ]
+                ],
+                columns=[
+                    "Income",
+                    "Limit",
+                    "Rating",
+                    "Cards",
+                    "Age",
+                    "Education",
+                    "Gender",
+                    "Student",
+                    "Married",
+                    "Ethnicity",
+                    "Predicted_Balance",
+                ],
+            )
+            st.dataframe(df_res, use_container_width=True, hide_index=True)
